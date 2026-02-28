@@ -36,6 +36,7 @@ with app.setup(hide_code=True):
         laplacian_random_walk,
         diffusion_map,
         median_bandwidth,
+        fit_powerlaw,
     )
     from src.viz import (
         plot_eigenvalue_comparison,
@@ -208,6 +209,7 @@ def compute_laplacians(K, laplacian_dropdown):
 
 @app.cell(hide_code=True)
 def spectral_comparison(K, L_selected, laplacian_dropdown):
+
     # Eigendecompose K (descending)
     _eigs_K = np.linalg.eigvalsh(K)
     eigs_gram = np.sort(_eigs_K)[::-1]
@@ -216,21 +218,85 @@ def spectral_comparison(K, L_selected, laplacian_dropdown):
     _eigs_L = np.linalg.eigvalsh(L_selected)
     eigs_laplacian = np.sort(_eigs_L)
 
-    _fig = plot_eigenvalue_comparison(
-        eigs_gram, eigs_laplacian, laplacian_type=laplacian_dropdown.value, max_k=100
-    )
+    # Power-law fit on Gram eigenvalues
+    _pl = fit_powerlaw(eigs_gram)
+    _alpha = _pl["alpha"]
+    _C = _pl["C"]
+    _r2 = _pl["r_squared"]
+    _k_fit = np.arange(_pl["k_min"], _pl["k_max"] + 1)
+    _lambda_fit = _pl["C"] * _k_fit.astype(float) ** (-_pl["alpha"])
+
+    # Resolution scale for this dataset: k* ~ n^{1/alpha}
+    _n = len(eigs_gram)
+    _k_star = _n ** (1.0 / _alpha) if _alpha > 0 else _n
+
+    # --- Plots ---
+    _fig, _axes = plt.subplots(1, 3, figsize=(17, 5))
+
+    # Left: Gram eigenvalues (log-log) with power-law fit
+    _ax = _axes[0]
+    _k_range = np.arange(1, min(500, len(eigs_gram)) + 1)
+    _ax.loglog(_k_range, eigs_gram[:len(_k_range)], "o", markersize=2.5,
+               color=COLORS["teal"], alpha=0.7, label="Gram eigenvalues")
+    _ax.loglog(_k_fit, _lambda_fit, "-", color=COLORS["coral"], linewidth=2,
+               label=f"$\\lambda_k = {_C:.0f} \\cdot k^{{-{_alpha:.2f}}}$")
+    # Mark resolution scale
+    _ax.axvline(_k_star, color=COLORS["yellow"], linestyle="--", linewidth=1.2,
+                alpha=0.8, label=f"$k^* = n^{{1/\\alpha}} \\approx {_k_star:.0f}$")
+    _ax.set_xlabel("Rank k")
+    _ax.set_ylabel("Eigenvalue")
+    _ax.set_title("Gram (K) spectrum + power-law fit")
+    _ax.legend(fontsize=8)
+
+    # Middle: Laplacian eigenvalues (linear scale - log is misleading near 1)
+    _ax = _axes[1]
+    _variant = laplacian_dropdown.value
+    _n_show = min(200, len(eigs_laplacian))
+    if _variant in ("random_walk", "symmetric"):
+        # These have eigenvalues in [0, ~2], linear scale is better
+        _ax.plot(range(_n_show), eigs_laplacian[:_n_show], "o-",
+                 markersize=2, color=COLORS["coral"])
+        _ax.set_ylabel("Eigenvalue")
+    else:
+        # Unnormalized can be large, use log
+        _ax.semilogy(range(_n_show), eigs_laplacian[:_n_show], "o-",
+                     markersize=2, color=COLORS["coral"])
+        _ax.set_ylabel("Eigenvalue (log)")
+    _ax.set_xlabel("Index (ascending)")
+    _ax.set_title(f"Laplacian ({_variant}) eigenvalues")
+
+    # Right: Gram vs Laplacian scatter (log-log for Gram axis)
+    _ax = _axes[2]
+    _n_sc = min(len(eigs_gram), len(eigs_laplacian), 500)
+    # For random walk: Laplacian eig ≈ 1 - Markov eig, and Markov eig ∝ Gram eig / degree
+    _ax.scatter(eigs_gram[:_n_sc], eigs_laplacian[:_n_sc], s=8, alpha=0.5,
+                color=COLORS["yellow"])
+    _ax.set_xscale("log")
+    _ax.set_xlabel("Gram eigenvalue (log)")
+    _ax.set_ylabel("Laplacian eigenvalue")
+    _ax.set_title("Gram vs Laplacian (rank-paired)")
+
+    _fig.tight_layout()
+
+    # Scaling law predictions
+    _beta_res = _pl["beta_resolution"]
+    _beta_src = _pl["beta_source_s1"]
 
     mo.vstack([
-        mo.md("### Spectral comparison: Gram vs Laplacian"),
         mo.md(
-            f"Gram: {len(eigs_gram)} eigenvalues "
-            f"(max={eigs_gram[0]:.2f}, min={eigs_gram[-1]:.4f})\n\n"
-            f"Laplacian ({laplacian_dropdown.value}): {len(eigs_laplacian)} eigenvalues "
-            f"(min={eigs_laplacian[0]:.6f}, max={eigs_laplacian[-1]:.4f})"
+            "### Spectral comparison: Gram vs Laplacian\n\n"
+            f"**Power-law fit** (Gram): $\\lambda_k = {_C:.0f} \\cdot k^{{-{_alpha:.2f}}}$ "
+            f"over ranks [{_pl['k_min']}, {_pl['k_max']}], $R^2 = {_r2:.4f}$\n\n"
+            f"**Scaling law predictions** (Maloney-Roberts-Sully 2022):\n"
+            f"- Resolution-limited: $\\beta = (\\alpha-1)/\\alpha = {_beta_res:.3f}$, "
+            f"so $L(n) \\sim n^{{-{_beta_res:.3f}}}$\n"
+            f"- Source condition $s=1$: $\\beta = \\alpha/(\\alpha+1) = {_beta_src:.3f}$\n"
+            f"- Resolution scale: $k^* = n^{{1/\\alpha}} \\approx {_k_star:.0f}$ "
+            f"modes resolved from $n = {_n}$ points"
         ),
         fig_to_image(_fig),
     ])
-    return
+    return eigs_gram, eigs_laplacian
 
 
 @app.cell(hide_code=True)
@@ -409,28 +475,61 @@ def eigenvector_images(K, X):
 
 @app.cell(hide_code=True)
 def spectral_decay(K, L_rw, L_sym, L_unnorm):
+
     # Gram eigenvalues (descending, positive)
     _eigs_K = np.sort(np.linalg.eigvalsh(K))[::-1]
 
-    # Laplacian eigenvalues (ascending, positive - skip the near-zero eigenvalue)
-    _eigs_Lu = np.sort(np.linalg.eigvalsh(L_unnorm))
-    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym))
-    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw))
+    # Laplacian eigenvalues (descending for power-law fit, skip near-zero)
+    _eigs_Lu = np.sort(np.linalg.eigvalsh(L_unnorm))[::-1]
+    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym))[::-1]
+    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw))[::-1]
 
+    # Skip the trivial/near-zero eigenvalues at the end for Laplacians
+    # (they're near zero when sorted ascending, i.e. near the max when descending)
     _spectra = {
         "Gram (K)": _eigs_K,
-        "L_unnormalized": _eigs_Lu[1:],  # skip zero
-        "L_symmetric": _eigs_Ls[1:],
-        "L_random_walk": _eigs_Lr[1:],
+        "L_unnormalized": _eigs_Lu[:-1],  # skip near-zero (last in descending)
+        "L_symmetric": _eigs_Ls[:-1],
+        "L_random_walk": _eigs_Lr[:-1],
     }
-    _fig = plot_spectral_decay_loglog(_spectra, max_k=200)
+
+    _max_k = 200
+    _colors_list = [COLORS["teal"], COLORS["coral"], COLORS["yellow"], COLORS["mint"]]
+    _fig, _ax = plt.subplots(figsize=(10, 6))
+    _fit_info = []
+
+    for _i, (_name, _eigs) in enumerate(_spectra.items()):
+        _k = min(_max_k, len(_eigs))
+        _pos = _eigs[:_k]
+        _pos = _pos[_pos > 0]
+        _ks = np.arange(1, len(_pos) + 1)
+        _ax.loglog(_ks, _pos, "o", markersize=2.5, label=_name,
+                   color=_colors_list[_i % len(_colors_list)], alpha=0.7)
+
+        # Power-law fit
+        _pl = fit_powerlaw(_pos)
+        _k_fit = np.arange(_pl["k_min"], _pl["k_max"] + 1)
+        _lambda_fit = _pl["C"] * _k_fit.astype(float) ** (-_pl["alpha"])
+        _ax.loglog(_k_fit, _lambda_fit, "-",
+                   color=_colors_list[_i % len(_colors_list)], linewidth=1.5, alpha=0.9)
+        _fit_info.append(f"- **{_name}**: $\\alpha = {_pl['alpha']:.2f}$, "
+                         f"$R^2 = {_pl['r_squared']:.3f}$")
+
+    _ax.set_xlabel("Rank k")
+    _ax.set_ylabel("Eigenvalue")
+    _ax.legend(fontsize=9)
+    _ax.set_title("Spectral decay (log-log) with power-law fits")
+    _fig.tight_layout()
 
     mo.vstack([
         mo.md(
             "### Spectral decay comparison (log-log)\n\n"
-            "Comparing eigenvalue decay rates across all matrix variants.  "
-            "The decay rate reflects the effective dimensionality: "
-            "faster decay means the data lives on a lower-dimensional manifold."
+            "Comparing eigenvalue decay rates $\\lambda_k \\sim C \\cdot k^{-\\alpha}$ "
+            "across all matrix variants.  "
+            "The decay rate $\\alpha$ reflects the effective dimensionality: "
+            "faster decay (larger $\\alpha$) means the data lives on a "
+            "lower-dimensional manifold.\n\n"
+            "**Power-law fits:**\n" + "\n".join(_fit_info)
         ),
         fig_to_image(_fig),
     ])

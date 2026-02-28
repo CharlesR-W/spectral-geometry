@@ -70,3 +70,54 @@ def diffusion_map(
     embedding = eigenvectors * (eigenvalues[np.newaxis, :] ** t)
 
     return embedding, eigenvalues, eigenvectors
+
+
+def fit_powerlaw(eigenvalues: np.ndarray, k_min: int = 2, k_max: int | None = None) -> dict:
+    """Fit power law lambda_k = C * k^{-alpha} to sorted eigenvalues (descending).
+
+    Uses linear regression in log-log space over the range [k_min, k_max].
+    Returns dict with alpha, C, k_min, k_max, r_squared, and scaling law predictions.
+
+    Reference: Maloney, Roberts & Sully, "A Solvable Model of Neural Scaling Laws" (2022)
+    """
+    eigs = np.asarray(eigenvalues)
+    # k_min, k_max are 1-indexed ranks: rank 1 = largest eigenvalue = eigs[0]
+    if k_max is None:
+        # Auto-detect: find where eigenvalues drop below 0.1% of max, or use all
+        threshold = eigs[0] * 0.001
+        above = np.where(eigs > threshold)[0]
+        k_max = min(len(above), len(eigs)) if len(above) > k_min else len(eigs)
+
+    k_max = min(k_max, len(eigs))
+    ks = np.arange(k_min, k_max + 1, dtype=float)
+    vals = eigs[k_min - 1 : k_max]  # rank k -> index k-1
+
+    # Filter positive values for log
+    mask = vals > 0
+    log_k = np.log(ks[mask])
+    log_v = np.log(vals[mask])
+
+    # Linear regression: log(lambda) = log(C) - alpha * log(k)
+    slope, intercept = np.polyfit(log_k, log_v, 1)
+    alpha = -slope
+    C = np.exp(intercept)
+
+    # R-squared
+    log_v_pred = intercept + slope * log_k
+    ss_res = np.sum((log_v - log_v_pred) ** 2)
+    ss_tot = np.sum((log_v - np.mean(log_v)) ** 2)
+    r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+
+    # Scaling law predictions (Maloney-Roberts-Sully)
+    beta_resolution = (alpha - 1) / alpha if alpha > 1 else 0.0
+    beta_source_s1 = alpha / (alpha + 1)
+
+    return {
+        "alpha": alpha,
+        "C": C,
+        "k_min": k_min,
+        "k_max": k_max,
+        "r_squared": r_squared,
+        "beta_resolution": beta_resolution,  # L(n) ~ n^{-beta}, resolution-limited
+        "beta_source_s1": beta_source_s1,    # L(n) ~ n^{-beta}, source condition s=1
+    }

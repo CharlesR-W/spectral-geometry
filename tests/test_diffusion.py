@@ -5,6 +5,7 @@ from src.diffusion import (
     laplacian_symmetric,
     laplacian_random_walk,
     median_bandwidth,
+    fit_powerlaw,
 )
 
 
@@ -76,3 +77,29 @@ def test_gram_laplacian_spectral_relationship():
     eigs_L = np.sort(np.linalg.eigvalsh(L_rw))
 
     np.testing.assert_allclose(eigs_L, 1.0 - eigs_M, atol=1e-10)
+
+
+def test_fit_powerlaw_recovers_known_exponent():
+    """Fit power law on synthetic lambda_k = 100 * k^{-1.5} data."""
+    ks = np.arange(1, 201, dtype=float)
+    alpha_true = 1.5
+    C_true = 100.0
+    eigs = C_true * ks ** (-alpha_true)
+    result = fit_powerlaw(eigs, k_min=2, k_max=199)
+    assert abs(result["alpha"] - alpha_true) < 0.01
+    assert abs(result["C"] - C_true) / C_true < 0.01
+    assert result["r_squared"] > 0.999
+    # Check scaling law predictions
+    assert abs(result["beta_resolution"] - (alpha_true - 1) / alpha_true) < 1e-6
+    assert abs(result["beta_source_s1"] - alpha_true / (alpha_true + 1)) < 1e-6
+
+
+def test_fit_powerlaw_on_gram_spectrum():
+    """fit_powerlaw runs on a real Gram spectrum without errors."""
+    X = _make_data(n=100, d=10)
+    K = gram_rbf(X, sigma=1.0)
+    eigs = np.sort(np.linalg.eigvalsh(K))[::-1]
+    result = fit_powerlaw(eigs)
+    assert result["alpha"] > 0
+    assert 0 <= result["r_squared"] <= 1.0
+    assert result["k_min"] < result["k_max"]
