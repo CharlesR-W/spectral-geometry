@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.7",
     "marimo>=0.10",
     "pygsp>=0.5",
+    "pandas>=2.0",
 ]
 
 [project.optional-dependencies]
