@@ -476,25 +476,30 @@ def eigenvector_images(K, X):
 @app.cell(hide_code=True)
 def spectral_decay(K, L_rw, L_sym, L_unnorm):
 
-    # Gram eigenvalues (descending, positive)
+    # Gram eigenvalues (descending, skip trivial)
     _eigs_K = np.sort(np.linalg.eigvalsh(K))[::-1]
 
-    # Laplacian eigenvalues (descending for power-law fit, skip near-zero)
-    _eigs_Lu = np.sort(np.linalg.eigvalsh(L_unnorm))[::-1]
-    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym))[::-1]
-    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw))[::-1]
+    # Convert Laplacian eigenvalues to kernel-space: mu = 1 - lambda
+    # L_rw eigenvalues (ascending) -> Markov eigenvalues = 1 - lambda (descending)
+    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw))
+    _markov = (1.0 - _eigs_Lr)[::-1]  # descending Markov eigenvalues
 
-    # Skip the trivial/near-zero eigenvalues at the end for Laplacians
-    # (they're near zero when sorted ascending, i.e. near the max when descending)
+    # L_sym eigenvalues -> normalized kernel eigenvalues = 1 - lambda
+    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym))
+    _normed = (1.0 - _eigs_Ls)[::-1]  # descending
+
+    # L_unnorm eigenvalues -> D - L eigenvalues (= K eigenvalues, same as Gram)
+    # Not as clean a comparison, skip it
+
+    # All spectra: skip trivial eigenvalue (index 0 = largest = 1 for Markov)
     _spectra = {
-        "Gram (K)": _eigs_K,
-        "L_unnormalized": _eigs_Lu[:-1],  # skip near-zero (last in descending)
-        "L_symmetric": _eigs_Ls[:-1],
-        "L_random_walk": _eigs_Lr[:-1],
+        "Gram (K)": _eigs_K[1:],
+        "Markov ($1 - \\lambda_{rw}$)": _markov[1:],
+        "Normalized ($1 - \\lambda_{sym}$)": _normed[1:],
     }
 
     _max_k = 200
-    _colors_list = [COLORS["teal"], COLORS["coral"], COLORS["yellow"], COLORS["mint"]]
+    _colors_list = [COLORS["teal"], COLORS["coral"], COLORS["yellow"]]
     _fig, _ax = plt.subplots(figsize=(10, 6))
     _fit_info = []
 
@@ -515,21 +520,21 @@ def spectral_decay(K, L_rw, L_sym, L_unnorm):
         _fit_info.append(f"- **{_name}**: $\\alpha = {_pl['alpha']:.2f}$, "
                          f"$R^2 = {_pl['r_squared']:.3f}$")
 
-    _ax.set_xlabel("Rank k")
+    _ax.set_xlabel("Rank k (excluding trivial eigenvalue)")
     _ax.set_ylabel("Eigenvalue")
     _ax.legend(fontsize=9)
-    _ax.set_title("Spectral decay (log-log) with power-law fits")
+    _ax.set_title("Spectral decay: Gram vs Markov vs normalized kernel")
     _fig.tight_layout()
 
     mo.vstack([
         mo.md(
             "### Spectral decay comparison (log-log)\n\n"
-            "Comparing eigenvalue decay rates $\\lambda_k \\sim C \\cdot k^{-\\alpha}$ "
-            "across all matrix variants.  "
-            "The decay rate $\\alpha$ reflects the effective dimensionality: "
-            "faster decay (larger $\\alpha$) means the data lives on a "
-            "lower-dimensional manifold.\n\n"
-            "**Power-law fits:**\n" + "\n".join(_fit_info)
+            "Comparing eigenvalue decay in **kernel space** across operators.  "
+            "Since $L_{rw} = I - M$ and $L_{sym} = I - D^{-1/2}KD^{-1/2}$, "
+            "we plot $1 - \\lambda_L$ to put all spectra on the same footing as "
+            "the Gram matrix.\n\n"
+            "**Power-law fits** $\\mu_k \\sim C \\cdot k^{-\\alpha}$:\n"
+            + "\n".join(_fit_info)
         ),
         fig_to_image(_fig),
     ])
