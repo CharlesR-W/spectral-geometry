@@ -31,6 +31,8 @@ with app.setup(hide_code=True):
     from src.data import load_mnist_stratified
     from src.diffusion import (
         gram_rbf,
+        center_gram,
+        alpha_normalize,
         laplacian_unnormalized,
         laplacian_symmetric,
         laplacian_random_walk,
@@ -151,6 +153,7 @@ def bandwidth_controls(X):
 def compute_gram(X, sigma_slider):
     _sigma = sigma_slider.value
     K = gram_rbf(X, sigma=_sigma)
+    K_centered = center_gram(K)
 
     # Heatmap of subsampled K
     _sub = min(500, len(K))
@@ -166,10 +169,13 @@ def compute_gram(X, sigma_slider):
     _fig.tight_layout()
 
     mo.vstack([
-        mo.md(f"Gram matrix **K** shape: `{K.shape}`, sigma = {_sigma:.1f}"),
+        mo.md(
+            f"Gram matrix **K** shape: `{K.shape}`, sigma = {_sigma:.1f}\n\n"
+            "Also computing **K_centered** = HKH (double-centered for kernel PCA eigenvalues)"
+        ),
         fig_to_image(_fig),
     ])
-    return (K,)
+    return (K, K_centered)
 
 
 @app.cell(hide_code=True)
@@ -188,9 +194,15 @@ def laplacian_controls():
 
 @app.cell(hide_code=True)
 def compute_laplacians(K, laplacian_dropdown):
+    # Standard Laplacians (alpha=0, density-dependent)
     L_unnorm = laplacian_unnormalized(K)
     L_sym = laplacian_symmetric(K)
     L_rw = laplacian_random_walk(K)
+
+    # Alpha-normalized kernel (alpha=1, density-independent Laplace-Beltrami)
+    K_alpha = alpha_normalize(K, alpha=1.0)
+    L_rw_alpha = laplacian_random_walk(K_alpha)
+    L_sym_alpha = laplacian_symmetric(K_alpha)
 
     _variant = laplacian_dropdown.value
     if _variant == "random_walk":
@@ -202,16 +214,18 @@ def compute_laplacians(K, laplacian_dropdown):
 
     mo.md(
         f"Computed all three Laplacian variants from K.\n\n"
+        f"Also computed **alpha-normalized** (alpha=1) Laplacians "
+        f"for density-independent Laplace-Beltrami approximation.\n\n"
         f"Currently selected: **{_variant}** (shape `{L_selected.shape}`)"
     )
-    return L_rw, L_selected, L_sym, L_unnorm
+    return L_rw, L_rw_alpha, L_selected, L_sym, L_sym_alpha, L_unnorm
 
 
 @app.cell(hide_code=True)
-def spectral_comparison(K, L_selected, laplacian_dropdown):
+def spectral_comparison(K_centered, L_selected, laplacian_dropdown):
 
-    # Eigendecompose K (descending)
-    _eigs_K = np.linalg.eigvalsh(K)
+    # Eigendecompose centered Gram (descending) - removes mean, shows kernel PCA variances
+    _eigs_K = np.linalg.eigvalsh(K_centered)
     eigs_gram = np.sort(_eigs_K)[::-1]
 
     # Eigendecompose selected Laplacian (ascending)
@@ -245,7 +259,7 @@ def spectral_comparison(K, L_selected, laplacian_dropdown):
                 alpha=0.8, label=f"$k^* = n^{{1/\\alpha}} \\approx {_k_star:.0f}$")
     _ax.set_xlabel("Rank k")
     _ax.set_ylabel("Eigenvalue")
-    _ax.set_title("Gram (K) spectrum + power-law fit")
+    _ax.set_title("Centered Gram (HKH) + power-law fit")
     _ax.legend(fontsize=8)
 
     # Middle: Laplacian eigenvalues (linear scale - log is misleading near 1)
@@ -284,8 +298,8 @@ def spectral_comparison(K, L_selected, laplacian_dropdown):
 
     mo.vstack([
         mo.md(
-            "### Spectral comparison: Gram vs Laplacian\n\n"
-            f"**Power-law fit** (Gram): $\\lambda_k = {_C:.0f} \\cdot k^{{-{_alpha:.2f}}}$ "
+            "### Spectral comparison: centered Gram vs Laplacian\n\n"
+            f"**Power-law fit** (centered Gram $HKH$): $\\lambda_k = {_C:.0f} \\cdot k^{{-{_alpha:.2f}}}$ "
             f"over ranks [{_pl['k_min']}, {_pl['k_max']}], $R^2 = {_r2:.4f}$\n\n"
             f"**Scaling law predictions** (Maloney-Roberts-Sully 2022):\n"
             f"- Resolution-limited: $\\beta = (\\alpha-1)/\\alpha = {_beta_res:.3f}$, "
@@ -474,28 +488,24 @@ def eigenvector_images(K, X):
 
 
 @app.cell(hide_code=True)
-def spectral_decay(K, L_rw, L_sym, L_unnorm):
+def spectral_decay(K_centered, L_rw_alpha, L_sym_alpha):
 
-    # Gram eigenvalues (descending, skip trivial)
-    _eigs_K = np.sort(np.linalg.eigvalsh(K))[::-1]
+    # Centered Gram eigenvalues (descending) - kernel PCA variances
+    _eigs_K = np.sort(np.linalg.eigvalsh(K_centered))[::-1]
 
-    # Convert Laplacian eigenvalues to kernel-space: mu = 1 - lambda
-    # L_rw eigenvalues (ascending) -> Markov eigenvalues = 1 - lambda (descending)
-    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw))
-    _markov = (1.0 - _eigs_Lr)[::-1]  # descending Markov eigenvalues
+    # Alpha-normalized (alpha=1) Laplacian -> kernel-space: mu = 1 - lambda
+    # This gives density-independent Laplace-Beltrami eigenvalues
+    _eigs_Lr = np.sort(np.linalg.eigvalsh(L_rw_alpha))
+    _markov = (1.0 - _eigs_Lr)[::-1]  # descending
 
-    # L_sym eigenvalues -> normalized kernel eigenvalues = 1 - lambda
-    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym))
+    _eigs_Ls = np.sort(np.linalg.eigvalsh(L_sym_alpha))
     _normed = (1.0 - _eigs_Ls)[::-1]  # descending
 
-    # L_unnorm eigenvalues -> D - L eigenvalues (= K eigenvalues, same as Gram)
-    # Not as clean a comparison, skip it
-
-    # All spectra: skip trivial eigenvalue (index 0 = largest = 1 for Markov)
+    # Skip trivial eigenvalue (index 0)
     _spectra = {
-        "Gram (K)": _eigs_K[1:],
-        "Markov ($1 - \\lambda_{rw}$)": _markov[1:],
-        "Normalized ($1 - \\lambda_{sym}$)": _normed[1:],
+        "Centered Gram ($HKH$)": _eigs_K[_eigs_K > 0],  # skip negative/zero
+        "Markov $\\alpha$=1 ($1 - \\lambda_{rw}$)": _markov[1:],
+        "Normalized $\\alpha$=1 ($1 - \\lambda_{sym}$)": _normed[1:],
     }
 
     _max_k = 200
@@ -529,10 +539,11 @@ def spectral_decay(K, L_rw, L_sym, L_unnorm):
     mo.vstack([
         mo.md(
             "### Spectral decay comparison (log-log)\n\n"
-            "Comparing eigenvalue decay in **kernel space** across operators.  "
-            "Since $L_{rw} = I - M$ and $L_{sym} = I - D^{-1/2}KD^{-1/2}$, "
-            "we plot $1 - \\lambda_L$ to put all spectra on the same footing as "
-            "the Gram matrix.\n\n"
+            "Comparing eigenvalue decay in **kernel space** with proper normalizations:\n"
+            "- **Gram**: double-centered ($HKH$) so eigenvalues = kernel PCA variances\n"
+            "- **Laplacians**: alpha-normalized ($\\alpha=1$, Coifman-Lafon) for "
+            "density-independent Laplace-Beltrami approximation, "
+            "then $1 - \\lambda_L$ to convert to kernel eigenvalues\n\n"
             "**Power-law fits** $\\mu_k \\sim C \\cdot k^{-\\alpha}$:\n"
             + "\n".join(_fit_info)
         ),

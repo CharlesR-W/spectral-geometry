@@ -17,6 +17,35 @@ def gram_rbf(X: np.ndarray, sigma: float | None = None) -> np.ndarray:
     return np.exp(-sq_dists / (2.0 * sigma**2))
 
 
+def center_gram(K: np.ndarray) -> np.ndarray:
+    """Double-center kernel matrix: K_c = HKH where H = I - 11^T/n.
+
+    After centering, the eigenvalues correspond to kernel PCA variances.
+    The raw (uncentered) kernel's top eigenvalue is dominated by the mean.
+    """
+    n = len(K)
+    row_mean = K.mean(axis=1, keepdims=True)
+    col_mean = K.mean(axis=0, keepdims=True)
+    total_mean = K.mean()
+    return K - row_mean - col_mean + total_mean
+
+
+def alpha_normalize(K: np.ndarray, alpha: float = 1.0) -> np.ndarray:
+    """Coifman-Lafon alpha-normalization for density-independent diffusion.
+
+    K^(alpha)_ij = K_ij / (q_i^alpha * q_j^alpha)  where q_i = sum_j K_ij.
+
+    alpha=0: standard (density-dependent, our default Laplacians)
+    alpha=0.5: Fokker-Planck operator
+    alpha=1: Laplace-Beltrami approximation (density-independent)
+
+    Reference: Coifman & Lafon, "Diffusion Maps," ACHA (2006), Section 2.2
+    """
+    q = K.sum(axis=1)
+    q_alpha = q ** alpha
+    return K / np.outer(q_alpha, q_alpha)
+
+
 def laplacian_unnormalized(K: np.ndarray) -> np.ndarray:
     """L = D - K."""
     D = np.diag(K.sum(axis=1))
@@ -42,19 +71,24 @@ def diffusion_map(
     K: np.ndarray,
     n_components: int = 10,
     t: int = 1,
+    alpha: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Compute diffusion map embedding from kernel matrix.
+
+    Uses alpha-normalization (Coifman-Lafon) to correct for sampling density.
+    alpha=1 (default) gives the Laplace-Beltrami approximation.
 
     Returns (embedding, eigenvalues, eigenvectors) where:
     - embedding: (n, n_components) diffusion coordinates scaled by lambda^t
     - eigenvalues: (n_components,) top eigenvalues of Markov matrix (descending, excluding trivial 1)
     - eigenvectors: (n, n_components) corresponding eigenvectors
     """
-    d = K.sum(axis=1)
-    M = K / d[:, np.newaxis]  # Markov matrix
+    K_a = alpha_normalize(K, alpha) if alpha > 0 else K
+    d = K_a.sum(axis=1)
+    M = K_a / d[:, np.newaxis]  # Markov matrix on alpha-normalized kernel
     d_sqrt = np.sqrt(d)
     d_inv_sqrt = 1.0 / d_sqrt
-    M_sym = K * np.outer(d_inv_sqrt, d_inv_sqrt)
+    M_sym = K_a * np.outer(d_inv_sqrt, d_inv_sqrt)
 
     eigenvalues, eigenvectors_sym = np.linalg.eigh(M_sym)
 
