@@ -94,7 +94,7 @@ def title(mo):
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def load_data(mo, np, plt, fig_to_image, load_mnist_stratified):
     X, y = load_mnist_stratified(n_per_class=50)
 
@@ -116,7 +116,7 @@ def load_data(mo, np, plt, fig_to_image, load_mnist_stratified):
     return X, y
 
 
-@app.cell
+@app.cell(hide_code=True)
 def compute_gram_laplacian(mo, np, gram_rbf, laplacian_random_walk, median_bandwidth, X):
     # Compute RBF Gram matrix
     sigma = median_bandwidth(X)
@@ -146,7 +146,7 @@ def compute_gram_laplacian(mo, np, gram_rbf, laplacian_random_walk, median_bandw
     return K, L_rw, eigs_gram_all, eigs_lap_all, evecs_gram, sigma
 
 
-@app.cell
+@app.cell(hide_code=True)
 def plot_gram_lap_spectra(mo, np, plt, fig_to_image, eigs_gram_all, eigs_lap_all, COLORS):
     _k = min(100, len(eigs_gram_all))
 
@@ -178,7 +178,7 @@ def plot_gram_lap_spectra(mo, np, plt, fig_to_image, eigs_gram_all, eigs_lap_all
     ])
 
 
-@app.cell
+@app.cell(hide_code=True)
 def train_model(mo, np, plt, fig_to_image, copy, torch, SimpleMLP, train_mlp, X, y, COLORS):
     # Initialize model
     model = SimpleMLP(input_dim=784, hidden_dim=128, output_dim=10)
@@ -232,7 +232,7 @@ def train_model(mo, np, plt, fig_to_image, copy, torch, SimpleMLP, train_mlp, X,
     return X_tensor, checkpoints, init_state_dict, model
 
 
-@app.cell
+@app.cell(hide_code=True)
 def compute_entk_init_final(
     mo, np, torch, copy, compute_entk, SimpleMLP, model, X_tensor,
     init_state_dict, checkpoints,
@@ -274,7 +274,7 @@ def compute_entk_init_final(
     )
 
 
-@app.cell
+@app.cell(hide_code=True)
 def plot_entk_init_vs_trained(
     mo, np, plt, fig_to_image, eigs_entk_init, eigs_entk_trained, COLORS,
 ):
@@ -318,7 +318,7 @@ def plot_entk_init_vs_trained(
     ])
 
 
-@app.cell
+@app.cell(hide_code=True)
 def three_way_comparison(
     mo, np, plt, fig_to_image,
     eigs_gram_all, eigs_lap_all, eigs_entk_init, eigs_entk_trained, COLORS,
@@ -374,7 +374,7 @@ def three_way_comparison(
     ])
 
 
-@app.cell
+@app.cell(hide_code=True)
 def eigenvector_alignment(
     mo, np, plt, fig_to_image, evecs_gram, evecs_entk_trained, COLORS,
 ):
@@ -421,7 +421,7 @@ def eigenvector_alignment(
     return (overlap,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def entk_evolution(
     mo, np, plt, fig_to_image, copy, torch, mpl,
     compute_entk, SimpleMLP, X_tensor, init_state_dict, checkpoints, COLORS,
@@ -475,7 +475,7 @@ def entk_evolution(
     return (entk_spectra,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def spectral_decay_rates(
     mo, np, plt, fig_to_image,
     eigs_gram_all, eigs_entk_init, eigs_entk_trained, entk_spectra, COLORS,

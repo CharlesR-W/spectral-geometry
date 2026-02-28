@@ -14,12 +14,10 @@
 
 import marimo
 
-__generated_with = "0.10.0"
+__generated_with = "0.20.2"
 app = marimo.App(width="medium")
 
-
-@app.cell(hide_code=True)
-def setup():
+with app.setup(hide_code=True):
     import sys
     import os
     import numpy as np
@@ -63,50 +61,31 @@ def setup():
         buf.seek(0)
         return mo.image(buf.read())
 
-    return (
-        COLORS,
-        diffusion_map,
-        fig_to_image,
-        gram_rbf,
-        laplacian_random_walk,
-        laplacian_symmetric,
-        laplacian_unnormalized,
-        load_mnist_stratified,
-        median_bandwidth,
-        mo,
-        np,
-        plot_diffusion_embedding,
-        plot_eigenvalue_comparison,
-        plot_spectral_decay_loglog,
-        plt,
-    )
+
+@app.cell(hide_code=True)
+def title():
+    mo.md(r"""
+    # Spectral Geometry on MNIST
+
+    Interactive exploration of diffusion geometry on handwritten digits.
+    We build a Gram (kernel) matrix from MNIST, construct graph Laplacians,
+    and explore how their spectral decompositions relate to each other
+    and reveal geometric structure in the data.
+
+    **Sections:**
+    1. Data loading and sample visualization
+    2. RBF Gram matrix construction
+    3. Laplacian variants and spectral comparison
+    4. Spectral relationship verification ($\mu = 1 - \lambda$)
+    5. Diffusion eigenmaps embedding
+    6. Eigenvector visualization as images
+    7. Spectral decay comparison
+    """)
+    return
 
 
-@app.cell
-def title(mo):
-    mo.md(
-        r"""
-        # Spectral Geometry on MNIST
-
-        Interactive exploration of diffusion geometry on handwritten digits.
-        We build a Gram (kernel) matrix from MNIST, construct graph Laplacians,
-        and explore how their spectral decompositions relate to each other
-        and reveal geometric structure in the data.
-
-        **Sections:**
-        1. Data loading and sample visualization
-        2. RBF Gram matrix construction
-        3. Laplacian variants and spectral comparison
-        4. Spectral relationship verification ($\mu = 1 - \lambda$)
-        5. Diffusion eigenmaps embedding
-        6. Eigenvector visualization as images
-        7. Spectral decay comparison
-        """
-    )
-
-
-@app.cell
-def data_controls(mo):
+@app.cell(hide_code=True)
+def data_controls():
     n_per_class_slider = mo.ui.slider(
         start=50,
         stop=1000,
@@ -121,8 +100,8 @@ def data_controls(mo):
     return (n_per_class_slider,)
 
 
-@app.cell
-def load_data(mo, np, plt, fig_to_image, load_mnist_stratified, n_per_class_slider):
+@app.cell(hide_code=True)
+def load_data(n_per_class_slider):
     _n = n_per_class_slider.value
     X, y = load_mnist_stratified(n_per_class=_n)
 
@@ -147,8 +126,8 @@ def load_data(mo, np, plt, fig_to_image, load_mnist_stratified, n_per_class_slid
     return X, y
 
 
-@app.cell
-def bandwidth_controls(mo, median_bandwidth, X):
+@app.cell(hide_code=True)
+def bandwidth_controls(X):
     _med_bw = median_bandwidth(X)
     sigma_slider = mo.ui.slider(
         start=round(_med_bw * 0.1, 1),
@@ -167,8 +146,8 @@ def bandwidth_controls(mo, median_bandwidth, X):
     return (sigma_slider,)
 
 
-@app.cell
-def compute_gram(mo, np, plt, fig_to_image, gram_rbf, X, sigma_slider):
+@app.cell(hide_code=True)
+def compute_gram(X, sigma_slider):
     _sigma = sigma_slider.value
     K = gram_rbf(X, sigma=_sigma)
 
@@ -192,8 +171,8 @@ def compute_gram(mo, np, plt, fig_to_image, gram_rbf, X, sigma_slider):
     return (K,)
 
 
-@app.cell
-def laplacian_controls(mo):
+@app.cell(hide_code=True)
+def laplacian_controls():
     laplacian_dropdown = mo.ui.dropdown(
         options=["random_walk", "symmetric", "unnormalized"],
         value="random_walk",
@@ -206,15 +185,8 @@ def laplacian_controls(mo):
     return (laplacian_dropdown,)
 
 
-@app.cell
-def compute_laplacians(
-    mo,
-    K,
-    laplacian_unnormalized,
-    laplacian_symmetric,
-    laplacian_random_walk,
-    laplacian_dropdown,
-):
+@app.cell(hide_code=True)
+def compute_laplacians(K, laplacian_dropdown):
     L_unnorm = laplacian_unnormalized(K)
     L_sym = laplacian_symmetric(K)
     L_rw = laplacian_random_walk(K)
@@ -231,19 +203,11 @@ def compute_laplacians(
         f"Computed all three Laplacian variants from K.\n\n"
         f"Currently selected: **{_variant}** (shape `{L_selected.shape}`)"
     )
-    return L_rw, L_sym, L_selected, L_unnorm
+    return L_rw, L_selected, L_sym, L_unnorm
 
 
-@app.cell
-def spectral_comparison(
-    mo,
-    np,
-    fig_to_image,
-    plot_eigenvalue_comparison,
-    K,
-    L_selected,
-    laplacian_dropdown,
-):
+@app.cell(hide_code=True)
+def spectral_comparison(K, L_selected, laplacian_dropdown):
     # Eigendecompose K (descending)
     _eigs_K = np.linalg.eigvalsh(K)
     eigs_gram = np.sort(_eigs_K)[::-1]
@@ -266,11 +230,11 @@ def spectral_comparison(
         ),
         fig_to_image(_fig),
     ])
-    return eigs_gram, eigs_laplacian
+    return
 
 
-@app.cell
-def spectral_verification(mo, np, plt, fig_to_image, K, COLORS):
+@app.cell(hide_code=True)
+def spectral_verification(K):
     # For the random walk Laplacian L_rw = I - D^{-1}K,
     # the Markov matrix M = D^{-1}K has eigenvalues mu_i,
     # and L_rw has eigenvalues lambda_i = 1 - mu_i.
@@ -349,11 +313,11 @@ def spectral_verification(mo, np, plt, fig_to_image, K, COLORS):
         ),
         fig_to_image(_fig),
     ])
-    return eigs_lrw_actual, eigs_lrw_predicted, eigs_markov
+    return
 
 
-@app.cell
-def diffusion_controls(mo):
+@app.cell(hide_code=True)
+def diffusion_controls():
     t_slider = mo.ui.slider(
         start=1, stop=20, step=1, value=1, label="Diffusion time t"
     )
@@ -367,17 +331,8 @@ def diffusion_controls(mo):
     return dim_slider, t_slider
 
 
-@app.cell
-def diffusion_embedding(
-    mo,
-    fig_to_image,
-    diffusion_map,
-    plot_diffusion_embedding,
-    K,
-    y,
-    t_slider,
-    dim_slider,
-):
+@app.cell(hide_code=True)
+def diffusion_embedding(K, dim_slider, t_slider, y):
     _t = t_slider.value
     _d0 = dim_slider.value
     _dims = (_d0, _d0 + 1)
@@ -400,11 +355,11 @@ def diffusion_embedding(
         ),
         fig_to_image(_fig),
     ])
-    return dm_eigenvalues, dm_eigenvectors, embedding
+    return
 
 
-@app.cell
-def eigenvector_images(mo, np, plt, fig_to_image, K, X):
+@app.cell(hide_code=True)
+def eigenvector_images(K, X):
     # Eigendecompose K and show top eigenvectors as 28x28 images.
     # The eigenvectors of K live in sample-space (n-dimensional).
     # To visualize as images, we project back to pixel space: eigenimage = X^T @ v,
@@ -449,19 +404,11 @@ def eigenvector_images(mo, np, plt, fig_to_image, K, X):
         ),
         fig_to_image(_fig),
     ])
+    return
 
 
-@app.cell
-def spectral_decay(
-    mo,
-    np,
-    fig_to_image,
-    plot_spectral_decay_loglog,
-    K,
-    L_unnorm,
-    L_sym,
-    L_rw,
-):
+@app.cell(hide_code=True)
+def spectral_decay(K, L_rw, L_sym, L_unnorm):
     # Gram eigenvalues (descending, positive)
     _eigs_K = np.sort(np.linalg.eigvalsh(K))[::-1]
 
@@ -487,6 +434,7 @@ def spectral_decay(
         ),
         fig_to_image(_fig),
     ])
+    return
 
 
 if __name__ == "__main__":
